@@ -255,26 +255,32 @@ namespace LitMotion.Animation
             {
                 case AnimationMode.Sequential:
                     // 현재 재생 중인 모션을 완료하면 OnComplete를 통해 MoveNextMotion이 동기적으로 호출되어
-                    // 다음 모션이 재생된다. 큐가 비고 활성 모션이 없어질 때까지 반복한다.
-                    while (TryGetActivePlayingComponent(out var component))
+                    // 다음 모션이 재생된다. 재생 중인 모션이 없어질 때까지 반복한다.
+                    while (TryGetPlayingComponent(out var component))
                     {
-                        if (component.TrackedHandle.TryComplete()) continue;
-
-                        // 무한 루프 모션은 완료할 수 없으므로 Cancel로 정리한 뒤 다음 모션으로 진행한다.
-                        // (Cancel은 OnComplete를 발화하지 않아 MoveNextMotion이 자동 호출되지 않으므로 직접 호출한다.)
-                        CancelInfinitelyLoopingMotion(component);
-                        MoveNextMotion();
+                        var handle = component.TrackedHandle;
+                        if (handle.Loops < 0)
+                        {
+                            // Cancel은 OnComplete를 호출하지 않으므로 큐에서 다음 모션을 직접 재생한다.
+                            CancelInfinitelyLoopingMotion(component);
+                            MoveNextMotion();
+                        }
+                        else if (!handle.TryComplete())
+                        {
+                            break;
+                        }
                     }
                     break;
                 case AnimationMode.Parallel:
                     foreach (var component in playingComponents.AsSpan())
                     {
                         var handle = component.TrackedHandle;
-                        if (!handle.IsActive()) continue;
-                        if (handle.TryComplete()) continue;
+                        if (!handle.IsPlaying()) continue;
 
-                        // 무한 루프 모션은 완료할 수 없으므로 Cancel로 정리한다.
-                        CancelInfinitelyLoopingMotion(component);
+                        if (handle.Loops < 0)
+                            CancelInfinitelyLoopingMotion(component);
+                        else
+                            handle.TryComplete();
                     }
                     break;
             }
@@ -290,11 +296,11 @@ namespace LitMotion.Animation
             component.TrackedHandle = handle;
         }
 
-        bool TryGetActivePlayingComponent(out LitMotionAnimationComponent result)
+        bool TryGetPlayingComponent(out LitMotionAnimationComponent result)
         {
             foreach (var component in playingComponents.AsSpan())
             {
-                if (component.TrackedHandle.IsActive())
+                if (component.TrackedHandle.IsPlaying())
                 {
                     result = component;
                     return true;
